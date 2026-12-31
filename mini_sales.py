@@ -39,7 +39,7 @@ def install(app, db, state, auto_sync):
 
 
 def read(db, state, auto_sync):
-    from craft_unified import Database
+    from craft_unified import Database, festival_edition_key
     from sales_evidence import evidence_path, read_json, verified_edition_at
     # Dedicated SQLite read transaction. Never call the schema-writing initializer.
     uri = Path(db.path).resolve().as_uri() + '?mode=ro'
@@ -69,13 +69,22 @@ def read(db, state, auto_sync):
             raise ValueError('duplicate receipt')
         rows = []
         used = set()
-        for eid in EVENTS:
+        for public_id in EVENTS:
+            # The Dallas public multi-date listing is not a sellable session.
+            # Its March 13 Eventbrite child canonicalizes to that public listing.
+            eid = '1988916722457' if public_id == '1988916162783' else public_id
             if not view.get_event(eid):
-                result['holds'][eid] = 'unmapped'
+                result['holds'][public_id] = 'unmapped'
                 continue
             ids = sorted(str(x) for x in view.edition_sibling_ids(eid))
+            if public_id != eid:
+                event = view.get_event(eid)
+                if (len(ids) != 6 or public_id in ids or
+                        festival_edition_key(event['name'], event['event_date']) != ('dallas_coffee_fest', 2027)):
+                    result['holds'][public_id] = 'session identity or count mismatch'
+                    continue
             if not verified_edition_at(view, eid, run):
-                result['holds'][eid] = 'missing, stale or incomplete session'
+                result['holds'][public_id] = 'missing, stale or incomplete session'
                 continue
             if not ids or eid not in ids or used.intersection(ids) or len(set(ids)) != len(ids):
                 raise ValueError('edition conflict')
@@ -92,10 +101,10 @@ def read(db, state, auto_sync):
                     valid = False
                 gross += amount
             if not valid:
-                result['holds'][eid] = 'counts or fields disagree'
+                result['holds'][public_id] = 'counts or fields disagree'
                 continue
             used.update(ids)
-            result['editions'][eid] = dict(siblings=ids,tickets=view.get_edition_tickets(eid),
+            result['editions'][public_id] = dict(anchor=eid,siblings=ids,tickets=view.get_edition_tickets(eid),
                                             gross=round(gross,2))
             for sid in ids:
                 rows.append({k:receipts[sid][k] for k in ('event_id','status','read_started_at',
