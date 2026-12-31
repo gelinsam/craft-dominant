@@ -1647,7 +1647,21 @@ def start_campaign_scheduler(engine: CraftCampaignEngine, interval_hours: int = 
     """
     def _loop():
         # Wait for initial sync to populate events
-        time.sleep(60)
+        from mini_sales import rollout_delay
+        delay = rollout_delay('campaign')
+        if not delay:
+            time.sleep(60)
+        else:
+            # Preserve the existing quarter-hour upkeep and first due cycle.
+            while delay > 0:
+                step = delay % 900 or 900
+                time.sleep(step)
+                delay -= step
+                if periodic:
+                    try:
+                        periodic()
+                    except Exception:
+                        log.warning("Provider draft refresh unavailable")
         backoff = 0
 
         while True:

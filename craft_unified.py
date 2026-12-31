@@ -4290,6 +4290,9 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
         if request.method == 'OPTIONS':
             return None  # never block CORS preflight
         path = request.path.rstrip('/') or '/'
+        if request.endpoint == 'mini_edition_sales':
+            # Exact route verifies its own GET-only reader, never the command key.
+            return None
         if path in PUBLIC_PATHS or not path.startswith('/api/'):
             return None
         denied = command_auth_error()
@@ -4300,7 +4303,10 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
 
     engine = DecisionEngine(db)
     # Sync status tracking
-    _sync_state = {'done': False, 'running': auto_sync, 'result': None, 'error': None}
+    from mini_sales import install, rollout_delay
+    first_delay = rollout_delay('sales') if auto_sync else 0
+    _sync_state = {'done': False, 'running': auto_sync and not first_delay, 'result': None, 'error': None}
+    install(app, db, _sync_state, auto_sync)
     # Any sync still marked running belongs to a process that no longer exists.
     # Surfacing that on boot is how an interrupted traversal stops being silent.
     try:
@@ -4487,8 +4493,10 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
         """Recurring sync every 6 hours (or custom interval from env)."""
         import time
         SYNC_INTERVAL = int(os.environ.get('SYNC_INTERVAL_HOURS', 6)) * 3600
+        delay = first_delay or SYNC_INTERVAL
         while True:
-            time.sleep(SYNC_INTERVAL)
+            time.sleep(delay)
+            delay = SYNC_INTERVAL
             # Same admission gate as /api/sync, so a scheduled sync cannot
             # start on top of an in-flight profile rebuild.
             if _claim_full_sync() is None:
@@ -4621,7 +4629,10 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
 
     # Auto-sync on app creation (for gunicorn deployment)
     if auto_sync:
-        threading.Thread(target=_do_background_sync, daemon=True).start()
+        if not first_delay:
+            threading.Thread(target=_do_background_sync, daemon=True).start()
+        else:
+            log.info("Preserving existing Eventbrite timer on reader rollout")
         threading.Thread(target=_schedule_recurring_sync, daemon=True, name='sync-scheduler').start()
 
     def _serialize_pacing(obj):

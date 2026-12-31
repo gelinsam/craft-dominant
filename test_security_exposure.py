@@ -301,3 +301,50 @@ from test_tracking_readiness import TrackingReadinessTests
 from test_sales_evidence import SalesEvidenceTests, SalesSyncReceiptIntegrationTests
 
 from test_provider_drafts import ProviderDraftTests
+
+class TestMiniSales(_AuthEnv):
+    def test_reader_is_scoped_and_read_only(self):
+        from unittest.mock import patch
+        import hashlib
+        import mini_sales as m
+        token = 'a' * 64
+        h = {'Authorization':'Bearer ' + token}
+        self.assertEqual(self.client.get(m.PATH).status_code,401)
+        self.assertEqual(self.client.get(m.PATH, headers={'Authorization':'Bearer '+KEY}).status_code,401)
+        with patch.object(m,'READER_SHA256',hashlib.sha256(token.encode()).hexdigest()), patch.object(m,'read',return_value={'schema':1}):
+            response=self.client.get(m.PATH,headers=h)
+            self.assertEqual(response.status_code,200)
+            self.assertIn('no-store',response.headers['Cache-Control'])
+            self.assertEqual(self.client.get(m.PATH+'?extra=1',headers=h).status_code,401)
+            self.assertEqual(self.client.get('/api/customers',headers=h).status_code,401)
+            self.assertEqual(self.client.post('/api/sync',headers=h).status_code,401)
+            self.assertNotEqual(self.client.post(m.PATH,headers=h).status_code,200)
+
+    def test_snapshot_reads_closed_fixture(self):
+        import tempfile, sqlite3, json
+        from datetime import datetime,timezone
+        from pathlib import Path
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import mini_sales as m
+        import sales_evidence as ev
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'fixture.db'
+            db=sqlite3.connect(p)
+            db.row_factory=sqlite3.Row
+            db.executescript("""create table events(event_id,name,event_date);
+                create table orders(event_id,ticket_count,gross_amount);
+                create table sync_runs(id,kind,started_at,finished_at,status);""")
+            now=datetime.now(timezone.utc).isoformat()
+            db.execute("insert into sync_runs values(1,'eventbrite',?,?,'completed')",(now,now))
+            db.execute("insert into events values(?, 'Dallas Coffee Festival', '2027-03-13')",(m.EVENTS[0],))
+            db.execute("insert into orders values(?,2,80)",(m.EVENTS[0],))
+            db.commit()
+            row=ev.event_receipt(SimpleNamespace(conn=db),m.EVENTS[0],1,['fake'],0,now)
+            db.close()
+            (Path(td)/'sales-sync-evidence.json').write_text(json.dumps(dict(run_id=1,finished_at=now,events=[row])))
+            with patch.dict(os.environ,{'DB_PATH':str(p)}):
+                value=m.read(SimpleNamespace(path=str(p)),{'running':False},True)
+                self.assertEqual(value['editions'][m.EVENTS[0]]['tickets'],2)
+                self.assertEqual(value['editions'][m.EVENTS[0]]['gross'],80)
+                self.assertFalse(m.read(SimpleNamespace(path=str(p)),{'running':True},True)['editions'])
