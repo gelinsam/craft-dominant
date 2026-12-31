@@ -122,6 +122,6 @@ def rollout_delay(job):
     if os.getenv('RAILWAY_SERVICE_ID') != 'bf1e18b8-ebeb-4528-acba-1bf51cec2b49':
         return 0
     now = datetime.now(timezone.utc)
-    due = datetime.fromisoformat({'sales':'2026-12-31T19:19:15+00:00',
-                                  'campaign':'2026-12-31T20:05:05+00:00'}[job])
-    return max(0, (due-now).total_seconds()) if now.date()==due.date() else 0
+    due = datetime.fromisoformat({'sales':'2027-01-01T01:19:15+00:00',
+                                  'campaign':'2027-01-01T03:48:26+00:00'}[job])
+    return max(0, (due-now).total_seconds()) if now >= datetime.fromisoformat('2026-12-31T22:42:00+00:00') else 0

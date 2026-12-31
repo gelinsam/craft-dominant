@@ -20,14 +20,15 @@ export default function FestivalComparison({report}) {
   const unmatched=report.rows.filter(r=>!r.prior);
   return <section className="bg-white rounded-xl border mb-5 overflow-hidden">
     <div className="p-4 flex flex-wrap justify-between gap-3">
-      <div><h2 className="font-bold">Same days out · festival comparison</h2>
-      <p className="text-sm text-gray-600">Through {report.asof} · Current edition above prior year · Shadow analysis</p></div>
-      <button type="button" className="text-sm font-medium text-indigo-700" onClick={()=>setArchive(!archive)}>{archive?'Upcoming festivals':'Completed editions'}</button>
+      <div><h2 className="font-bold">{archive?'Through opening day (T−0)':'Same days out · festival comparison'}</h2>
+      <p className="text-sm text-gray-600">Report date {report.asof} · Current edition above prior year · Shadow analysis</p></div>
+      <button type="button" className="text-sm font-medium text-indigo-700" onClick={()=>setArchive(!archive)}>{archive?'Upcoming festivals':'Through opening day (T−0)'}</button>
     </div>
+    {archive && <p className="px-4 pb-3 text-sm text-gray-700">Each edition stops at the end of its first public day, even if the festival continues. Tickets purchased by then for any session count. Later sales and spend fall outside this comparison.</p>}
     <div className="overflow-auto max-h-96"><table className="text-sm w-full">
       <thead className="sticky top-0 bg-gray-50 text-right text-xs text-gray-600"><tr>
         <th className="text-left px-4 py-2">Festival / cutoffs</th>
-        {['Days out','Tickets','Gross','Identified Meta spend','Spend / ticket'].map(t=><th className="px-3" key={t}>{t}</th>)}
+        {['Days out','Tickets','Gross','Identified Meta spend','Blended spend / ticket'].map(t=><th className="px-3" key={t}>{t}</th>)}
       </tr></thead>
       <tbody>{pairs.map(r=><tr key={r.series+r.year} className="border-t">
         <td className="px-4 py-3"><div className="font-medium">{r.name}</div>
@@ -39,6 +40,6 @@ export default function FestivalComparison({report}) {
     </table></div>
     {!pairs.length && <p className="p-4">No matching editions in this view.</p>}
     {!archive && unmatched.length>0 && <details className="px-4 py-2 text-sm"><summary className="cursor-pointer">No matched prior year ({unmatched.length})</summary>{unmatched.map(r=><div key={r.series+r.year}>{r.name} · {r.current.day}</div>)}</details>}
-    <p className="px-4 py-3 text-xs text-gray-600 bg-gray-50">First session sets the date. Sales use local days, Meta uses Pacific days up to 365 days before opening, after the prior edition closes. Dashes indicate missing evidence. {report.unassigned_ad_days.toLocaleString()} ad-days across the accounts remain unassigned. {report.missing_creatives} ads lack creative detail. These estimates are independent of the existing campaign controls and legacy spend totals.</p>
+    <p className="px-4 py-3 text-xs text-gray-600 bg-gray-50">Blended spend per ticket divides identified Meta spend by all captured tickets, including tickets without ad attribution. It does not measure paid acquisition cost. The first session sets the cutoff. Sales use local days, Meta uses Pacific days up to 365 days before opening, after the prior edition closes. Dashes indicate missing evidence. {report.unassigned_ad_days.toLocaleString()} ad-days across the accounts remain unassigned. {report.missing_creatives} ads lack creative detail. These estimates are independent of the existing campaign controls and legacy spend totals.</p>
   </section>;
 }
