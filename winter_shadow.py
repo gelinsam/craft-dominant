@@ -96,7 +96,7 @@ def evidence(items,get,year,stored_ids):
         if (key(r['campaign_id']) in stored_ids or eligible(label)
                 or re.search(r'(?i)instagram post|^post:|armory|beer fest|winter beer|philly.s favorite beer',label)):
             candidates.append(r['ad_id'])
-    check(len(candidates)<=300)
+    check(len(candidates)<=450)
     facts={}
     for i in range(0,len(candidates),45):
         batch=candidates[i:i+45]
@@ -112,10 +112,13 @@ def evidence(items,get,year,stored_ids):
             facts[ad['id']]=dict(actor=key(actor) if actor else None,
                 edition=next((yr for yr,eid in IDS.items() if eid in content),None),
                 beerathon='beerathon' in content,
+                winter=bool(re.search(r'winter|february|feb[. ]|march 1',content)),
+                fall=bool(re.search(r'fall 2024|september 28|sept 28',content)),
                 pbf=bool(re.search(r'phillybeerfest|philly beer fest|philadelphia beer fest|philly-beer-fest',content)))
     actors={facts[r['ad_id']]['actor'] for r in items if r['ad_id'] in facts and
             eligible(r.get('campaign_name','')) and 'beerathon' not in r.get('campaign_name','').lower()}
     actors.discard(None)
+    actors.add('e1b91e49d8b52c31')  # PBF page fingerprint from dated Winter ads
     rows=[]
     for r in items:
         cid=key(r['campaign_id'])
@@ -133,6 +136,10 @@ def report(index,year,part,data):
     check(len(ids)==len(set(ids))==2 and all(i.isdigit() for i in ids))
     account=ids[index]
     start,end=window(date.fromisoformat(data['day']),part)
+    if part=='early':
+        start,end=window(date.fromisoformat(data['day']),'pace')
+        if year=='2025':
+            start=date(2024,9,29)  # first day after PBF Fall
     if part=='sheet':
         start,end=date(2026,4,26),date(2026,12,8)
     if part=='proof':
@@ -167,7 +174,7 @@ def report(index,year,part,data):
             rows.append([cid,aid,cents(r['spend']),scrub[:210]])
         paging=result.get('paging',{})
         if not paging.get('next'):
-            if part=='proof':
+            if part in ('proof','early','late'):
                 return evidence(items,get,year,data['stored'])
             return dict(account=index,timezone=identity['timezone_name'],start=str(start),end=str(end),rows=rows,checked=len(seen))
         after=paging['cursors']['after']
@@ -182,7 +189,7 @@ def install(app,db,state):
         if (request.method!='GET' or request.query_string or not auth.startswith('Bearer ') or
                 not hmac.compare_digest(hashlib.sha256(auth[7:].encode()).hexdigest(),READER)):
             return jsonify(error='unauthorized'),401
-        if year not in IDS or part not in ('stored','pace0','pace1','end0','end1','proof0','proof1','sheet0','sheet1') or (part.startswith('sheet') and year!='2027'):
+        if year not in IDS or part not in ('stored','pace0','pace1','end0','end1','proof0','proof1','early0','early1','late0','late1','sheet0','sheet1') or (part.startswith('sheet') and year!='2027'):
             return jsonify(error='scope'),404
         if state['running']:
             return jsonify(error='sync'),503
