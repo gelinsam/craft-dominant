@@ -368,3 +368,11 @@ class TestWinterAudit(_AuthEnv):
         self.assertEqual(str(w.localday('2026-01-07T04:59:59')),'2026-01-06')
         self.assertTrue(w.eligible('PBF_Winter'))
         self.assertFalse(w.eligible('Dallas Coffee'))
+
+    def test_winter_grain(self):
+        import winter_shadow as w
+        self.assertEqual(w.classify('Beerathon Philly engagement','2025',{}),'other-or-review')
+        self.assertEqual(w.classify('MULTI-EVENT | Philly Beer Feb20 2027 | RSVP','2027',{}),'dated')
+        self.assertEqual(w.classify('OTHER | Fall','2027',{'edition':'2026'}),'other-or-review')
+        self.assertEqual(w.classify('Other','2027',{'edition':'2027'}),'linked')
+        self.assertEqual(w.classify('Generic','2026',{}),'review')
