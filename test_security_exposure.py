@@ -349,3 +349,22 @@ class TestMiniSales(_AuthEnv):
                 self.assertEqual(value['editions'][m.EVENTS[1]]['tickets'],2)
                 self.assertEqual(value['editions'][m.EVENTS[1]]['gross'],80)
                 self.assertFalse(m.read(SimpleNamespace(path=str(p)),{'running':True},True)['editions'])
+
+class TestWinterAudit(_AuthEnv):
+    def test_fixed_scope(self):
+        from unittest.mock import patch
+        import winter_shadow as w
+        url='/api/shadow/pbf/2026/stored'
+        self.assertEqual(self.client.get(url).status_code,401)
+        token='z'*64
+        h={'Authorization':'Bearer '+token}
+        with patch.object(w,'READER',w.hashlib.sha256(token.encode()).hexdigest()), patch.object(w,'stored',return_value={'day':'2026-02-28'}):
+            self.assertEqual(self.client.get(url,headers=h).status_code,200)
+            self.assertEqual(self.client.get(url+'?x=y',headers=h).status_code,401)
+            self.assertEqual(self.client.get(url.replace('2026','2028'),headers=h).status_code,404)
+            self.assertEqual(self.client.get('/api/customers',headers=h).status_code,401)
+            self.assertNotEqual(self.client.post(url,headers=h).status_code,200)
+        self.assertEqual(str(w.window(w.date(2026,2,28),'pace')[1]),'2026-01-06')
+        self.assertEqual(str(w.localday('2026-01-07T04:59:59')),'2026-01-06')
+        self.assertTrue(w.eligible('PBF_Winter'))
+        self.assertFalse(w.eligible('Dallas Coffee'))
