@@ -97,7 +97,7 @@ def observations(until):
     check(len(accounts)==len(set(accounts))==2 and all(v.isdigit() for v in accounts))
     facts={}
     rows=[]
-    begin=(until-timedelta(days=760)).replace(day=1)
+    begin=(until-timedelta(days=1095)).replace(day=1)
     for account in accounts:
         identity=get(account,'',dict(fields='account_id,currency,timezone_name'))
         check(identity.get('account_id')==account and identity.get('currency')=='USD' and identity.get('timezone_name')=='America/Los_Angeles')
@@ -105,6 +105,7 @@ def observations(until):
         folder.mkdir(mode=0o700,parents=True,exist_ok=True)
         info=read_json(folder/'evidence.json') or {}
         fresh={}
+        pending=[]
         before=len(rows)
         for first,last in months(begin,until):
             path=folder/(str(first)+'.json')
@@ -115,7 +116,7 @@ def observations(until):
                 fresh.update(names)
                 item=dict(end=str(last),asof=str(until),amounts=amounts,
                           labels={key(a):list(map(clean,l)) for a,l in names.items()})
-                atomic_json(path,item)
+                pending.append((path,item))
             for aid,labels in item['labels'].items():
                 facts[aid]=dict(labels=labels)
             rows.extend(item['amounts'])
@@ -123,6 +124,7 @@ def observations(until):
         needed=[a for a in fresh if key(a) not in info]
         info.update(creatives(account,needed))
         atomic_json(folder/'evidence.json',info)
+        for path,item in pending:atomic_json(path,item)
         for aid in info:
             if aid in facts:facts[aid].update(info[aid])
     check(len({(d,a) for d,a,n in rows})==len(rows))
@@ -153,12 +155,20 @@ def catalog(view):
         g['last']=max(g['last'],d)
     return groups
 
+def opening(groups,k):
+    # A long campaign may open before T-300. Never reuse a preceding edition's dates.
+    prior=groups.get((k[0],k[1]-1))
+    day=groups[k]['day']
+    start=day-timedelta(days=365)
+    return max(start,prior['last']+DAY) if prior else start
+
 def attribution(view,groups,facts,rows):
     from craft_unified import MetaAdsSync
     sync=MetaAdsSync.__new__(MetaAdsSync)
     sync.db=view
     links={eid:k for k,g in groups.items() for eid in g['ids']}
     active={k:g for k,g in groups.items() if len(g['ids']) and not re.search(r'beerathon',g['name'],re.I)}
+    starts={k:opening(groups,k) for k in active}
     @lru_cache(None)
     def match(t):
         if not t.strip():return ()
@@ -189,7 +199,7 @@ def attribution(view,groups,facts,rows):
     def assign(aid,dt):
         direct,hits,actor=signals[aid]
         def valid(k):
-            return k in active and active[k]['day']-timedelta(days=300)<=dt<=active[k]['last']
+            return k in active and starts[k]<=dt<=active[k]['last']
         if direct:
             return next(iter(direct)) if len(direct)==1 and valid(next(iter(direct))) else None
         choices=[(rank,k) for rank,k in hits if valid(k)]
@@ -239,12 +249,13 @@ def build(db,asof,facts,rows,begin):
             if g['last']-g['day']>timedelta(days=10) or k[1]!=g['day'].year:
                 out['notes'].append('edition dates need review')
                 return out
-            if g['day']-timedelta(days=300)<begin or days>300:
+            if opening(groups,k)<begin or cut<opening(groups,k):
                 out['notes'].append('outside Meta history window')
             else:
                 total=sum(n for (edition,d),n in costs.items() if edition==k and d<=cut)
                 if total:out['spend']=total/100
                 else:out['notes'].append('no identified spend')
+            out['spend_from']=str(opening(groups,k))
             if not tz:out['notes'].append('unknown sales time zone')
             elif not verified_edition_at(view,g['ids'][0],run):
                 out['notes'].append('incomplete sales receipt')
@@ -277,7 +288,7 @@ def build(db,asof,facts,rows,begin):
                     missing_creatives=sum('actor' not in f for f in facts.values()))
 
 def snapshot():
-    data=read_json(root()/'report.json')
+    data=read_json(root()/'annual-v2.json')
     if not data:return dict(state='pending',rows=[])
     if data.get('asof')!=str(datetime.now(PAC).date()-DAY):
         return dict(state='stale',rows=[])
@@ -295,12 +306,12 @@ def refresh(db,state):
             check(not state['running'])
             value=build(db,asof,facts,rows,begin)
             check(not state['running'])
-            atomic_json(root()/'report.json',value)
+            atomic_json(root()/'annual-v2.json',value)
             LOG.info('Festival comparison ready: %d rows, %d ad days',len(value['rows']),len(rows))
         except Exception as exc:
             LOG.warning('Festival comparison held: %s %s',stage,type(exc).__name__)
             root().mkdir(parents=True,exist_ok=True)
-            atomic_json(root()/'report.json',dict(asof=str(datetime.now(PAC).date()-DAY),state='held',stage=stage,rows=[]))
+            atomic_json(root()/'annual-v2.json',dict(asof=str(datetime.now(PAC).date()-DAY),state='held',stage=stage,rows=[]))
         finally:LOCK.release()
     threading.Thread(target=collect,daemon=True,name='festival-comparison').start()
 

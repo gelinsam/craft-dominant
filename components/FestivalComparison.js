@@ -39,6 +39,6 @@ export default function FestivalComparison({report}) {
     </table></div>
     {!pairs.length && <p className="p-4">No matching editions in this view.</p>}
     {!archive && unmatched.length>0 && <details className="px-4 py-2 text-sm"><summary className="cursor-pointer">No matched prior year ({unmatched.length})</summary>{unmatched.map(r=><div key={r.series+r.year}>{r.name} · {r.current.day}</div>)}</details>}
-    <p className="px-4 py-3 text-xs text-gray-600 bg-gray-50">First session sets the date. Sales use local days, Meta uses Pacific days within 300 days of opening. Dashes indicate missing evidence. {report.unassigned_ad_days.toLocaleString()} ad-days across the accounts remain unassigned. These estimates are independent of the existing campaign controls and legacy spend totals.</p>
+    <p className="px-4 py-3 text-xs text-gray-600 bg-gray-50">First session sets the date. Sales use local days, Meta uses Pacific days up to 365 days before opening, after the prior edition closes. Dashes indicate missing evidence. {report.unassigned_ad_days.toLocaleString()} ad-days across the accounts remain unassigned. {report.missing_creatives} ads lack creative detail. These estimates are independent of the existing campaign controls and legacy spend totals.</p>
   </section>;
 }

@@ -422,3 +422,12 @@ class TestRecurringFestivals(_AuthEnv):
             self.assertEqual(f.month('1',day,day)[1][0][-1],123)
         g={('spring',2026):dict(day=day),('fall',2027):dict(day=day+f.DAY)}
         self.assertEqual(list(f.comparable(g,day)),[(('fall',2027),None)])
+
+    def test_long_lead_window(self):
+        import festival_comparison as f
+        k=('sf_coffee',2027)
+        prior=('sf_coffee',2026)
+        groups={k:dict(day=f.date(2027,11,6)),prior:dict(last=f.date(2026,11,9))}
+        self.assertEqual(f.opening(groups,k),f.date(2026,11,10))
+        self.assertLess(f.opening(groups,k),f.date(2026,12,30))
+        self.assertGreater(f.opening(groups,k),groups[prior]['last'])
