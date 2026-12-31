@@ -2978,7 +2978,7 @@ class MetaAdsSync:
         strategy = None
 
         # Strategy 1: Full cleaned name is substring of campaign name
-        if cleaned in cname_clean:
+        if (' '+cleaned+' ') in (' '+cname_clean+' '):
             match_reason = f"full name '{cleaned}'"
             strategy = 'full_name'
 
@@ -2988,7 +2988,7 @@ class MetaAdsSync:
             content_words = [w for w in cleaned.split() if w not in skip_words]
             if len(content_words) >= 2:
                 cname_words_set = set(cname_clean.split())
-                # Prefix, not arbitrary substring. The loose form let a content
+                # Exact token or simple plural only. The loose form let a content
                 # word match anywhere inside a campaign token, so "DC Coffee
                 # Festival"'s ['dc', 'coffee'] matched an "SDCF ... coffee"
                 # campaign ('dc' sits inside 's-dc-f') and San Diego spend was
@@ -2997,7 +2997,7 @@ class MetaAdsSync:
                 # philly/phillys — without reaching into the middle of acronyms.
                 # Short city tokens must be exact: DCF is Dallas, so a
                 # prefix match on DC would steal Dallas coffee spend.
-                if all(any(cword == cw or (len(cw) > 3 and cword.startswith(cw))
+                if all(any(cword == cw or (len(cw) > 3 and cword == cw + "s")
                            for cword in cname_words_set)
                        for cw in content_words):
                     match_reason = f"all content words {content_words}"
@@ -4290,7 +4290,7 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
         if request.method == 'OPTIONS':
             return None  # never block CORS preflight
         path = request.path.rstrip('/') or '/'
-        if request.endpoint in ('mini_edition_sales','pbf_shadow'):
+        if request.endpoint in ('mini_edition_sales','pbf_shadow','festival_comparison'):
             # Exact route verifies its own GET-only reader, never the command key.
             return None
         if path in PUBLIC_PATHS or not path.startswith('/api/'):
@@ -4303,6 +4303,8 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
 
     engine = DecisionEngine(db)
     # Sync status tracking
+    import festival_comparison as festival_report
+    festival_report.install(app)
     from mini_sales import install, rollout_delay
     first_delay = rollout_delay('sales') if auto_sync else 0
     _sync_state = {'done': False, 'running': auto_sync and not first_delay, 'result': None, 'error': None}
@@ -4432,6 +4434,8 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
                     log.warning(f"Could not record sync run finish: {exc}")
             _sync_state['done'] = True
             _sync_state['running'] = False
+            if auto_sync and os.getenv('RAILWAY_SERVICE_ID')=='bf1e18b8-ebeb-4528-acba-1bf51cec2b49':
+                festival_report.refresh(db,_sync_state)
     # ── Admission control: full sync vs profile-only rebuild ──────────────
     #
     # sync_all() calls _build_all_customers(), which calls
@@ -4635,6 +4639,7 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
             threading.Thread(target=_do_background_sync, daemon=True).start()
         else:
             log.info("Preserving existing Eventbrite timer on reader rollout")
+            festival_report.refresh(db,_sync_state)
         threading.Thread(target=_schedule_recurring_sync, daemon=True, name='sync-scheduler').start()
 
     def _serialize_pacing(obj):
@@ -4929,6 +4934,7 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
             "COUNT(*) - COUNT(ticket_count) AS unknown_ticket_counts FROM orders"
         ).fetchone()
         return jsonify({
+            'festival_comparisons': festival_report.snapshot(),
             'data_quality': dict(unknown_orders),
             'portfolio': {
                 'total_tickets': total_tickets,

@@ -376,3 +376,49 @@ class TestWinterAudit(_AuthEnv):
         self.assertEqual(w.classify('OTHER | Fall','2027',{'edition':'2026'}),'other-or-review')
         self.assertEqual(w.classify('Other','2027',{'edition':'2027'}),'linked')
         self.assertEqual(w.classify('Generic','2026',{}),'review')
+
+class TestRecurringFestivals(_AuthEnv):
+    def test_restricted_view(self):
+        from unittest.mock import patch
+        import festival_comparison as f
+        import hashlib
+        url='/api/shadow/festivals'
+        self.assertEqual(self.client.get(url).status_code,401)
+        h={'Authorization':'Bearer '+'a'*64}
+        with patch.object(f,'HASH',hashlib.sha256(b'a'*64).hexdigest()):
+            self.assertEqual(self.client.get(url,headers=h).status_code,200)
+            self.assertEqual(self.client.get(url+'?x',headers=h).status_code,401)
+            self.assertEqual(self.client.get('/api/customers',headers=h).status_code,401)
+            self.assertNotEqual(self.client.post(url,headers=h).status_code,200)
+
+    def test_split_spend(self):
+        import festival_comparison as f
+        d=f.date.fromisoformat
+        p=('philly_beer',2027)
+        a=('austin_coffee',2027)
+        groups={p:dict(name='Philly Beer Fest Winter',day=d('2027-02-20'),last=d('2027-02-20'),ids=['1987693037382']),
+                a:dict(name='Austin Coffee Festival',day=d('2027-04-25'),last=d('2027-04-26'),ids=['111','222'])}
+        facts={'bad':dict(labels=['Beerathon Philly engagement','','']),
+               'child':dict(labels=['MULTI-EVENT | Dec 2026','Philly Beer Feb20 2027','RSVP']),
+               'creative':dict(labels=['Instagram post','',''],cue='Philly Beer Fest Winter'),
+               'session':dict(labels=['unknown','',''],links=['222']),
+               'ambiguous':dict(labels=['MULTI-EVENT','unknown','unknown'])}
+        spend,held=f.attribution(None,groups,facts,[('2026-12-29',aid,100) for aid in facts])
+        self.assertEqual(spend[p,d('2026-12-29')],200)
+        self.assertEqual(spend[a,d('2026-12-29')],100)
+        self.assertEqual(held,2)
+        self.assertEqual(str(groups[p]['day']-f.timedelta(days=53)),'2026-12-29')
+        self.assertIsNone(f.local_zone('Unknown'))
+        self.assertEqual(str(f.local_zone('Dallas Coffee Festival')),'America/Chicago')
+
+    def test_window_integrity(self):
+        import festival_comparison as f
+        from unittest.mock import patch
+        day=f.date(2026,12,30)
+        r=dict(ad_id='456',date_start=str(day),date_stop=str(day),spend='1.23')
+        with patch.object(f,'get',return_value={'data':[r,r]}):
+            self.assertRaises(ValueError,f.month,'1',day,day)
+        with patch.object(f,'get',side_effect=[dict(data=[r],paging=dict(next='yes',cursors=dict(after='2'))),dict(data=[])]):
+            self.assertEqual(f.month('1',day,day)[1][0][-1],123)
+        g={('spring',2026):dict(day=day),('fall',2027):dict(day=day+f.DAY)}
+        self.assertEqual(list(f.comparable(g,day)),[(('fall',2027),None)])
