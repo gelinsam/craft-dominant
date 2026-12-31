@@ -1,3 +1,4 @@
+import FestivalComparison from '../components/FestivalComparison';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Treemap, ScatterChart, Scatter, ZAxis, Legend } from 'recharts';
 
@@ -769,6 +770,7 @@ export default function CraftDashboard() {
           <Card className="p-4"><Stat label="Customers" value={cs?.total?.toLocaleString() || 0} /></Card>
         </div>
 
+        {tab === 'events' && <FestivalComparison report={dashboard?.festival_comparisons} />}
         <AttentionHub expanded={tab === 'actions'} onOpen={() => setTab('actions')} refreshKey={dashboard?.updated_at} />
 
         {tab === 'events' && (
