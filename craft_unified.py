@@ -4290,7 +4290,7 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
         if request.method == 'OPTIONS':
             return None  # never block CORS preflight
         path = request.path.rstrip('/') or '/'
-        if request.endpoint == 'mini_edition_sales':
+        if request.endpoint in ('mini_edition_sales','pbf_shadow'):
             # Exact route verifies its own GET-only reader, never the command key.
             return None
         if path in PUBLIC_PATHS or not path.startswith('/api/'):
@@ -4307,6 +4307,8 @@ def create_app(db: Database, auto_sync: bool = False) -> Flask:
     first_delay = rollout_delay('sales') if auto_sync else 0
     _sync_state = {'done': False, 'running': auto_sync and not first_delay, 'result': None, 'error': None}
     install(app, db, _sync_state, auto_sync)
+    from winter_shadow import install as install_winter
+    install_winter(app, db, _sync_state)
     # Any sync still marked running belongs to a process that no longer exists.
     # Surfacing that on boot is how an interrupted traversal stops being silent.
     try:
