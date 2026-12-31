@@ -431,3 +431,38 @@ class TestRecurringFestivals(_AuthEnv):
         self.assertEqual(f.opening(groups,k),f.date(2026,11,10))
         self.assertLess(f.opening(groups,k),f.date(2026,12,30))
         self.assertGreater(f.opening(groups,k),groups[prior]['last'])
+
+    def test_opening_day_includes_all_sessions_but_excludes_later_activity(self):
+        import sqlite3, tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import festival_comparison as f
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'two-days.db'
+            con = sqlite3.connect(path)
+            con.executescript("""
+                CREATE TABLE events(event_id,name,event_date,city);
+                CREATE TABLE orders(event_id,order_timestamp,ticket_count,gross_amount);
+                CREATE TABLE sync_runs(id,kind,started_at,finished_at,status);
+                INSERT INTO sync_runs VALUES(1,'eventbrite','2026-03-02T14:00:00','2026-03-02T15:00:00','completed');
+                INSERT INTO events VALUES('prev','Dallas Coffee Festival','2025-03-01','Dallas'),
+                    ('sat','Dallas Coffee Festival','2026-02-28','Dallas'),
+                    ('sun','Dallas Coffee Festival','2026-03-01','Dallas');
+                INSERT INTO orders VALUES('sat','2026-02-28T15:00:00Z',6,60),
+                    ('sun','2026-02-28T15:30:00Z',4,40),
+                    ('sun','2026-03-01T15:00:00Z',4,40);
+            """)
+            con.commit()
+            con.close()
+            facts = {'ad': dict(labels=['Dallas Coffee Festival','',''],links=['sun'])}
+            spend = [('2026-02-28','ad',7000),('2026-03-01','ad',3000)]
+            with patch.object(f,'verified_edition_at',return_value=True):
+                for asof in [f.date(2026,2,28),f.date(2026,3,1)]:
+                    report = f.build(SimpleNamespace(path=str(path)),asof,facts,spend,f.date(2024,1,1))
+                    row, = report['rows']
+                    point = row['current']
+                    self.assertEqual((row['days'],point['through'],point['sessions']),(0,'2026-02-28',2))
+                    self.assertEqual((point['tickets'],point['gross'],point['spend'],point['blended']),
+                                     (10,100,70,7))
